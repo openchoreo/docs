@@ -781,11 +781,25 @@ Images on ttl.sh expire after 24 hours. For production, use your cloud provider'
   {`kubectl apply -f https://raw.githubusercontent.com/openchoreo/openchoreo/${versions.githubRef}/samples/getting-started/workflow-templates/publish-image.yaml`}
 </CodeBlock>
 
-Install the **generate-workload step**. This template creates Workload CRs from build outputs via the API server. The `sed` commands replace the default k3d URLs with your control plane's gateway addresses:
+Configure the workload-publisher token endpoint in the platform-owned build ClusterWorkflows on the Control Plane cluster (requires `jq`). These settings must not be added to the developer-facing `parameters` schema, because the client has privileged workload-publishing permissions:
+
+<CodeBlock language="bash">
+  {`export TOKEN_URL="https://thunder.\${CP_BASE_DOMAIN}/oauth2/token"
+export OAUTH_HOST_HEADER=""
+for builder in dockerfile-builder ballerina-buildpack-builder gcp-buildpacks-builder paketo-buildpacks-builder; do
+  kubectl get clusterworkflow "$builder" -o json | jq '
+    (.spec.runTemplate.spec.arguments.parameters[] | select(.name == "oauth-token-url").value) = env.TOKEN_URL |
+    (.spec.runTemplate.spec.arguments.parameters[] | select(.name == "oauth-host-header").value) = env.OAUTH_HOST_HEADER
+  ' | kubectl apply -f -
+done`}
+</CodeBlock>
+
+An empty OAuth Host header uses the host in the HTTPS token URL. For an external identity provider, use its token endpoint and configure its client credentials and authorization as described in [Workload Publishing Credentials](../../platform-engineer-guide/workflows/workflow-workload-configuration.mdx). Endpoint configuration does not provision the client secret; do not use the sample development secret for production.
+
+Install the **generate-workload step**. This template creates Workload CRs from build outputs via the API server. The remaining `sed` command sets the API address; the OAuth endpoint comes from the ClusterWorkflow arguments above:
 
 <CodeBlock language="bash">
   {`curl -fsSL https://raw.githubusercontent.com/openchoreo/openchoreo/${versions.githubRef}/samples/getting-started/workflow-templates/generate-workload.yaml \\
-  | sed "s#https://host.k3d.internal:8080/oauth2/token#https://thunder.\${CP_BASE_DOMAIN}/oauth2/token#g" \\
   | sed "s#http://host.k3d.internal:8080#https://api.\${CP_BASE_DOMAIN}#g" \\
   | kubectl apply -f -`}
 </CodeBlock>
